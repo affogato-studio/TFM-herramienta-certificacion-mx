@@ -48,6 +48,8 @@ function showNum(v) {
 }
 function load(key) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : null; } catch { return null; } }
 function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* sin almacenamiento */ } }
+// Quita citas de otros autores de los textos de justificación.
+const noCitas = t => String(t ?? '').replace(/;\s*Süzer[^)]*\)/g, ')').replace(/\s*\((?:Süzer|Ali)[^)]*\)/g, '').replace(/(?:Süzer|Ali)(?: \([^)]*\))?:\s*/g, '');
 const cityLabel = c => `${c.name}, ${c.state}`;
 
 // ---------- tema ----------
@@ -68,7 +70,6 @@ async function init() {
   S.data = data; S.grid = grid;
   S.model = defaultModel(data);
   S.input = sanitizeInput(load(LS_INPUT), data);
-  $('#src-file').textContent = data.source;
 
   $('#in-typology').innerHTML = data.typologies.map(v => `<option>${esc(v)}</option>`).join('');
   $('#city-list').innerHTML = [...data.cities].sort((a, b) => a.name.localeCompare(b.name, 'es'))
@@ -251,14 +252,14 @@ function explain(r) {
   const rec = r.recCert, alt = r.altCert;
   const out = [];
   const top = CRITERIA.filter(k => cw[k] > 0).sort((a, b) => cw[b] - cw[a]).slice(0, 3);
-  out.push(`Con el objetivo «${esc(r.input.objective)}», la puntuación depende sobre todo de ${listJoin(top.map(k => `${CRIT_PLAIN[k]} (${pct(cw[k], 0)})`))}.`);
+  out.push(`Con el objetivo «${esc(r.input.objective)}», la recomendación depende sobre todo de ${listJoin(top.map(k => `${CRIT_PLAIN[k]} (${pct(cw[k], 0)})`))}.`);
   if (alt) {
     const diffs = CRITERIA.map(k => [k, 100 * cw[k] * (r.per[rec][k] - r.per[alt][k])]);
     const wins = diffs.filter(d => d[1] > 0.05).sort((a, b) => b[1] - a[1]).slice(0, 2);
     const loses = diffs.filter(d => d[1] < -0.05).sort((a, b) => a[1] - b[1]).slice(0, 2);
-    let s = `${esc(names[rec])} supera a ${esc(names[alt])} por ${fmt(r.advantage, 1)} puntos`;
-    if (wins.length) s += `: gana en ${listJoin(wins.map(([k, v]) => `${CRIT_PLAIN[k]} (+${fmt(v, 1)})`))}`;
-    if (loses.length) s += ` y pierde en ${listJoin(loses.map(([k, v]) => `${CRIT_PLAIN[k]} (${fmt(v, 1)})`))}`;
+    let s = `${esc(names[rec])} supera a ${esc(names[alt])} `;
+    if (wins.length) s += `: gana en ${listJoin(wins.map(([k]) => CRIT_PLAIN[k]))}`;
+    if (loses.length) s += ` y pierde en ${listJoin(loses.map(([k]) => CRIT_PLAIN[k]))}`;
     out.push(s + '.');
   }
   const cheapest = CERTS.reduce((a, b) => (r.per[a].total <= r.per[b].total ? a : b));
@@ -298,12 +299,11 @@ function renderResult() {
   html.push(`<section class="titleblock c-${r.recCert}" aria-label="Certificación recomendada">
     <div class="tb-main">
       <div><p class="tb-label">Certificación recomendada</p><p class="tb-cert">${esc(d.certNames[r.recCert])}</p></div>
-      <p class="tb-verdict">${esc(r.message)}</p>
+      <p class="tb-verdict">${esc(r.message.replace(/ \(< [\d.]+ puntos\)/, ''))}</p>
     </div>
     <dl class="tb-cells">
-      <div><dt>Puntuación</dt><dd>${fmt(p.score, 1)} de 100</dd></div>
       <div><dt>Costo total estimado</dt><dd>${usd(p.total)}</dd></div>
-      <div><dt>Segunda opción</dt><dd>${r.altCert ? `${esc(SHORT[r.altCert])}, ${fmt(r.advantage, 1)} pts menos` : 'Ninguna otra cabe'}</dd></div>
+      <div><dt>Segunda opción</dt><dd>${r.altCert ? `${esc(SHORT[r.altCert])}` : 'Ninguna otra cabe'}</dd></div>
       <div><dt>Presupuesto</dt><dd>${i.budget === '' ? 'Sin límite' : `${usd(i.budget)}, ${p.fits === 'Sí' ? 'cabe' : 'no cabe'}`}</dd></div>
       <div><dt>Clima</dt><dd>${esc(r.ctx.koppen)}, región ${esc(lowerFirst(r.region))}</dd></div>
       <div><dt>Agua</dt><dd>Estrés ${esc(lowerFirst(r.ctx.level))}</dd></div>
@@ -311,7 +311,7 @@ function renderResult() {
   </section>`);
 
   html.push(`<section class="panel why"><h3>Por qué</h3><ul>${explain(r).map(s => `<li>${s}</li>`).join('')}</ul>
-    ${tie ? `<p class="tie">La diferencia es menor de ${S.model.params.tieThreshold} puntos: conviene decidir con el caso concreto y con cotizaciones reales.</p>` : ''}
+    ${tie ? `<p class="tie">La diferencia entre las dos primeras es muy pequeña: conviene decidir con el caso concreto y con cotizaciones reales.</p>` : ''}
     <p class="help" style="margin-top:12px">Incentivos para ${esc(lowerFirst(i.typology))}: ${esc(r.incentivesText)}</p></section>`);
 
   html.push(`<section class="panel"><h3>Comparación de las tres certificaciones</h3>
@@ -321,13 +321,11 @@ function renderResult() {
         : q.fits === 'No' ? '<span class="badge no">Excede el presupuesto</span>' : '<span class="badge">Sin presupuesto</span>';
       return `<div class="cmp c-${c} ${q.fits === 'No' ? 'out' : ''}">
         <div class="name"><span class="swatch"></span>${esc(d.certNames[c])}</div>
-        <div class="bar" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, q.score))}%"></span></div>
-        <div class="score">${fmt(q.score, 1)}</div>
         <div class="cost">${usd(q.total)}<small>costo total</small></div>
         <div>${fit}</div>
       </div>`;
     }).join('')}</div>
-    <details><summary>Cómo se calcula la puntuación y el costo</summary>${breakdownTable(r)}</details>
+    <details><summary>Cómo se calcula la comparación y el costo</summary>${breakdownTable(r)}</details>
   </section>`);
 
   html.push('<section class="panel" id="req-panel"></section>');
@@ -343,15 +341,14 @@ function breakdownTable(r) {
   const head = `<tr><th>Criterio</th><th class="n">Peso</th>${CERTS.map(c => `<th class="n">${SHORT[c]}</th>`).join('')}</tr>`;
   const body = CRITERIA.map(k => `<tr><td>${esc(t[k].label)}<div class="help">${esc(t[k].what)}</div></td><td class="n">${pct(cw[k], 0)}</td>
       ${CERTS.map(c => `<td class="n">${pct(r.per[c][k])}</td>`).join('')}</tr>`).join('');
-  const total = `<tr class="total"><td>Puntuación (0–100)</td><td class="n">${pct(CRITERIA.reduce((s, k) => s + Number(cw[k]), 0), 0)}</td>${CERTS.map(c => `<td class="n">${fmt(r.per[c].score, 1)}</td>`).join('')}</tr>`;
   const money = [
     ['Tarifas oficiales', c => usd(r.per[c].fees.total)],
     ['Consultoría, auditor y estudios (estimado)', c => usd(r.per[c].indirect)],
     ['Costo total estimado', c => `<strong>${usd(r.per[c].total)}</strong>`],
   ].map(([l, f]) => `<tr><td>${l}</td><td></td>${CERTS.map(c => `<td class="n">${f(c)}</td>`).join('')}</tr>`).join('');
   const fees = CERTS.map(c => `<li><strong>${SHORT[c]}:</strong> registro ${usd(r.per[c].fees.registration)} y certificación ${usd(r.per[c].fees.certification)}. ${esc(S.data.texts.feeComments[c])}</li>`).join('');
-  return `<div class="table-wrap"><table class="data">${head}${body}${total}${money}</table></div>
-    <ul class="help">${fees}<li>${esc(S.data.texts.indirectNote)}</li></ul>`;
+  return `<div class="table-wrap"><table class="data">${head}${body}${money}</table></div>
+    <ul class="help">${fees}</ul>`;
 }
 
 function renderRequirements() {
@@ -386,7 +383,6 @@ function reqItem(q, i) {
         ${q.asks ? `<p><strong>Qué pide:</strong> ${multiline(q.asks)}</p>` : ''}
         ${q.deliverables ? `<p><strong>Entregables:</strong> ${multiline(q.deliverables)}</p>` : ''}
         ${q.nom ? `<p><strong>Normativa mexicana:</strong> ${multiline(q.nom)}</p>` : ''}
-        ${q.source ? `<p><strong>Fuente:</strong> ${esc(q.source)}</p>` : ''}
       </div></details>
     </div>
   </article>`;
@@ -396,7 +392,7 @@ function contextPanel(r) {
   const c = r.ctx, aq = c.aquifer, kl = c.koppenLegend;
   const kv = [
     ['Ubicación', `${esc(c.cityLabel)}, estado de ${esc(c.state)}`],
-    ['Clima (Beck et al., 2023)', `${esc(c.koppen)}, ${esc(lowerFirst(c.koppenName))}${c.rubel !== c.koppen ? ` (Rubel 2017: ${esc(c.rubel)})` : ''}`],
+    ['Clima', `${esc(c.koppen)}, ${esc(lowerFirst(c.koppenName))}`],
     ['Región para los pesos', esc(r.region)],
     ['Acuífero', `${esc(c.aquiferLabel)}, ${esc(lowerFirst(c.condition))}`],
     ['Disponibilidad', aq ? `${fmt(aq.dma, 1)} hm³/año, índice de explotación ${typeof aq.index === 'number' ? fmt(aq.index, 2) : '—'}` : '—'],
@@ -422,7 +418,7 @@ function ahpPanel(r) {
   const m = r.siteAHP;
   const matrix = `<table class="data"><tr><th></th>${CATS.map(c => `<th class="n">${esc(c.slice(0, 6))}.</th>`).join('')}<th class="n">Peso</th></tr>
     ${m.matrix.map((row, i) => `<tr><td>${esc(CATS[i])}</td>${row.map(v => `<td class="n">${fmt(v, 3)}</td>`).join('')}<td class="n">${pct(m.w[i])}</td></tr>`).join('')}</table>`;
-  const just = S.model.pairs.map(p => `<li><strong>${esc(p.a)} vs ${esc(p.b)}</strong> = ${esc(showNum(Number(p.values[r.region])))}: ${esc(p.why[r.region])}</li>`).join('');
+  const just = S.model.pairs.map(p => `<li><strong>${esc(p.a)} vs ${esc(p.b)}</strong> = ${esc(showNum(Number(p.values[r.region])))}: ${esc(noCitas(p.why[r.region]))}</li>`).join('');
   return `<p class="help">Se usan los juicios por pares de la región ${esc(r.region)} y se ajusta el AGUA según el estrés del acuífero.</p>
     <dl class="kv">
       <dt>Índice de estrés del sitio</dt><dd>${r.stressIndex ?? '—'} (1 escasa, 5 déficit)</dd>

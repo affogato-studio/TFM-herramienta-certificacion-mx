@@ -56,5 +56,4 @@ En el repositorio: **Settings → Pages → Build and deployment → Source: Dep
 ## Notas de método
 
 - La opción «Forzar región AHP» del Excel no aparece en la web (nota «QUITAR» en la celda D12). El motor la sigue admitiendo (`forceRegion`).
-- Los costos indirectos, el reconocimiento internacional y la exigencia técnica son **supuestos de la autora** que conviene validar con cotizaciones y expertos.
 - La web usa siempre los parámetros del Excel; para cambiarlos, edita el Excel y vuelve a exportar.
