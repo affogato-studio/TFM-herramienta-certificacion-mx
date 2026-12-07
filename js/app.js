@@ -49,7 +49,7 @@ function showNum(v) {
 function load(key) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : null; } catch { return null; } }
 function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* sin almacenamiento */ } }
 // Quita citas de otros autores de los textos de justificación.
-const noCitas = t => String(t ?? '').replace(/;\s*Süzer[^)]*\)/g, ')').replace(/\s*\((?:Süzer|Ali)[^)]*\)/g, '').replace(/(?:Süzer|Ali)(?: \([^)]*\))?:\s*/g, '');
+const noCitas = t => String(t ?? '').replace(/;\s*Süzer[^)]*\)/g, ')').replace(/\s*\((?:Süzer|Ali)[^)]*\)/g, '').replace(/\b(?:Süzer|Ali)(?: \([^)]*\))?:\s*/g, '').replace(/,?\s*como en Green Pyramid[^.(]*(?:\([^)]*\))?/g, '');
 const cityLabel = c => `${c.name}, ${c.state}`;
 
 // ---------- tema ----------
